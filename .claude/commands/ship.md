@@ -26,7 +26,9 @@ specific to this repo.
    to link the PR and attach evidence. Move the issue to `In Review`.
 3. **Review** — run the `pr-reviewer` agent **and** the `security-reviewer` agent, both with the
    PR number and the issue key. Independent passes over the same diff; neither sees the other's
-   output. `security-reviewer` runs on every PR — there is no low-risk exemption for it.
+   output. `security-reviewer` runs on every PR — there is no low-risk exemption for it. When the
+   diff touches authentication, authorization or permissions, money calculations, or secrets,
+   spawn it with `model: "opus"` on the Agent call; otherwise its frontmatter model is right.
 4. **Audit** — run the `pr-review-auditor` agent with **both** finding lists and the PR number.
    **Low-risk changes skip this step**; medium and high always run it. Risk levels and the
    critical-domain list: `../docs/ship-loop.md`. When in doubt, take the higher level.

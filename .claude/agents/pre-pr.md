@@ -2,6 +2,7 @@
 name: pre-pr
 description: Run the gastosai-backend pre-PR quality gate. Executes compile, tests, contract freshness, secrets scan, version and branch checks, and demands runtime execution evidence. Use before opening any pull request. Returns a pass/fail table.
 model: haiku
+effort: medium
 tools:
   - Read
   - Glob

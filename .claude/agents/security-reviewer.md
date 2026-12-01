@@ -7,6 +7,7 @@ description: >
   or pushes. Does NOT spawn other agents; the main thread runs it beside pr-reviewer and feeds both
   lists to pr-review-auditor. Runs on every PR, including docs-only ones.
 model: sonnet
+effort: high
 tools:
   - Read
   - Glob
