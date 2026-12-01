@@ -8,6 +8,7 @@ description: >
   beside security-reviewer and pairs both outputs with pr-review-auditor. Use right after a PR is created, before handing the branch to
   a human.
 model: sonnet
+effort: high
 tools:
   - Read
   - Glob
