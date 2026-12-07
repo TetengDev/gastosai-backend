@@ -373,9 +373,9 @@ class RecurringExpenseServiceTest {
 	// --- Unpaid bills total for a month (TEN-587) ---
 
 	/**
-	 * The clock is pinned to October and every case asks for June, with the payment query stubbed
-	 * for June only: a total that read "now" instead of the requested month would hit an unstubbed
-	 * call and miss the paid row.
+	 * Every case asks for June. The cases that read the paid state pin the clock to October and stub
+	 * the payment query for June only, so a total that read "now" instead of the requested month
+	 * would hit an unstubbed call and miss the paid row.
 	 */
 	private static final String JUNE = "2026-06";
 
@@ -439,6 +439,7 @@ class RecurringExpenseServiceTest {
 	@Test
 	void unpaidBillsTotal_aWeeklyBillMarkedPaidAddsNoOccurrence() {
 		User user = testUser();
+		pinClock(MANILA_OCTOBER_FIRST);
 		RecurringExpense weekly = RecurringExpense.builder()
 				.id(2L).user(user).name("Gym").amount(new BigDecimal("150.00"))
 				.category(testCategory()).frequency(Frequency.WEEKLY).dayOfWeek(1).active(true)

@@ -402,6 +402,36 @@ class BudgetApiIntegrationTest extends PostgresBackedTest {
 	}
 
 	@Test
+	void getBudgetSummaryV2_unpaidBills_countsABillPaidOnlyInAnotherMonth() throws Exception {
+		long rent = createBill(authHeader, """
+				{"name":"Rent","amount":5000.00,"categoryName":"Housing","frequency":"MONTHLY","dayOfMonth":5}
+				""");
+
+		mockMvc.perform(put("/api/v2/recurring/" + rent + "/payments/2030-11")
+						.header("Authorization", authHeader))
+				.andExpect(status().isNoContent());
+
+		assertThat(unpaidBills("2030-12")).isEqualTo(500000L);
+		assertThat(unpaidBills("2030-11")).isZero();
+	}
+
+	/** December 2030 has five Mondays: 2, 9, 16, 23 and 30. One mark covers all of them. */
+	@Test
+	void getBudgetSummaryV2_unpaidBills_aWeeklyBillMarkedPaidContributesNothing() throws Exception {
+		long gym = createBill(authHeader, """
+				{"name":"Gym","amount":150.00,"categoryName":"Health","frequency":"WEEKLY","dayOfWeek":1}
+				""");
+
+		assertThat(unpaidBills("2030-12")).isEqualTo(75000L);
+
+		mockMvc.perform(put("/api/v2/recurring/" + gym + "/payments/2030-12")
+						.header("Authorization", authHeader))
+				.andExpect(status().isNoContent());
+
+		assertThat(unpaidBills("2030-12")).isZero();
+	}
+
+	@Test
 	void getBudgetSummaryV2_unpaidBills_isZeroNotNullWithNoBills() throws Exception {
 		assertThat(unpaidBills("2030-12")).isZero();
 	}
