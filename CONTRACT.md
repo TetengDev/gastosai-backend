@@ -249,6 +249,21 @@ validation changed.
   allocation is used and nothing more: the `SAVINGS` bucket gets the same status as the others, and
   the client decides its tone, because passing a savings target is not bad news.
 
+## 3.7.0 — the month's unpaid bills on the v2 budget summary
+
+*Recorded 2026-12-08 (backend v0.97.0, TEN-587).*
+
+Additive only, so a minor: one new response field, on `/api/v2` alone. No existing field, path or
+validation changed, and the v1 `BudgetSummaryResponse` is untouched.
+
+- **`unpaidBills`** on `BudgetSummaryResponseV2` (integer centavos, base currency, never null). It is
+  the sum of the requested month's bill occurrences — the same ones the upcoming-bills endpoint lists,
+  at their base-currency amount — for active bills not marked paid for that month. One mark covers a
+  month, so a WEEKLY bill marked paid adds none of its occurrences. The month is the summary's
+  `month` parameter, not the current month. A bill with no occurrence in the month adds nothing, and
+  a month with nothing unpaid reports `0`. It is summed at stored precision and rounded to centavos
+  once, so clients show it as served rather than adding bill amounts up themselves.
+
 ## Cross-repo change ordering
 
 A change that spans the contract is **not** one commit anymore — it's an ordered
