@@ -33,6 +33,7 @@ import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -252,6 +253,26 @@ public class RecurringExpenseService {
 
 		results.sort(Comparator.comparing(result -> result.bill().dueDate()));
 		return results;
+	}
+
+	/**
+	 * The base-currency total of {@code month}'s occurrences — the ones
+	 * {@link #getUpcomingWithBase} lists — of bills not marked paid for that month. One mark covers
+	 * the month, so a paid WEEKLY bill adds none of its occurrences. Never null: 0 when nothing is
+	 * unpaid. Summed at the stored precision; the caller rounds once at the wire edge.
+	 */
+	@Transactional(readOnly = true)
+	public BigDecimal unpaidBillsTotal(String month, User user) {
+		String validMonth = parseMonth(month);
+		List<UpcomingBillWithBase> occurrences = getUpcomingWithBase(validMonth, user);
+		Set<Long> paid = recurringExpenseRepository.findPaymentSummaries(user.getId(), validMonth).stream()
+				.filter(summary -> Boolean.TRUE.equals(summary.getPaidThisMonth()))
+				.map(PaymentSummary::getId)
+				.collect(Collectors.toSet());
+		return occurrences.stream()
+				.filter(occurrence -> !paid.contains(occurrence.bill().id()))
+				.map(UpcomingBillWithBase::amountInBaseCurrency)
+				.reduce(BigDecimal.ZERO, BigDecimal::add);
 	}
 
 	private UpcomingBillWithBase toUpcomingResponse(RecurringExpense bill, LocalDate due) {

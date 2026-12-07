@@ -369,4 +369,129 @@ class RecurringExpenseServiceTest {
 		}
 		verify(recurringExpenseRepository, never()).findByIdAndUser(anyLong(), any());
 	}
+
+	// --- Unpaid bills total for a month (TEN-587) ---
+
+	/**
+	 * The clock is pinned to October and every case asks for June, with the payment query stubbed
+	 * for June only: a total that read "now" instead of the requested month would hit an unstubbed
+	 * call and miss the paid row.
+	 */
+	private static final String JUNE = "2026-06";
+
+	private RecurringExpense monthlyBill(long id, User user, String amount) {
+		return RecurringExpense.builder()
+				.id(id).user(user).name("Bill " + id).amount(new BigDecimal(amount))
+				.category(testCategory()).frequency(Frequency.MONTHLY).dayOfMonth(5).active(true)
+				.build();
+	}
+
+	@Test
+	void unpaidBillsTotal_countsAnUnpaidMonthlyBill() {
+		User user = testUser();
+		pinClock(MANILA_OCTOBER_FIRST);
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user))
+				.thenReturn(List.of(monthlyBill(1L, user, "5280.00")));
+		when(recurringExpenseRepository.findPaymentSummaries(1L, JUNE)).thenReturn(List.of());
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isEqualByComparingTo("5280.00");
+	}
+
+	@Test
+	void unpaidBillsTotal_skipsTheSameBillOnceMarkedPaidForThatMonth() {
+		User user = testUser();
+		pinClock(MANILA_OCTOBER_FIRST);
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user))
+				.thenReturn(List.of(monthlyBill(1L, user, "5280.00"), monthlyBill(2L, user, "700.00")));
+		when(recurringExpenseRepository.findPaymentSummaries(1L, JUNE))
+				.thenReturn(List.of(summary(1L, true, JUNE)));
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isEqualByComparingTo("700.00");
+	}
+
+	/** A payment in another month leaves the requested month unpaid. */
+	@Test
+	void unpaidBillsTotal_countsABillPaidOnlyInAnotherMonth() {
+		User user = testUser();
+		pinClock(MANILA_OCTOBER_FIRST);
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user))
+				.thenReturn(List.of(monthlyBill(1L, user, "5280.00")));
+		when(recurringExpenseRepository.findPaymentSummaries(1L, JUNE))
+				.thenReturn(List.of(summary(1L, false, "2026-10")));
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isEqualByComparingTo("5280.00");
+	}
+
+	/** June 2026 has five Mondays: 1, 8, 15, 22 and 29. */
+	@Test
+	void unpaidBillsTotal_countsEveryOccurrenceOfAWeeklyBill() {
+		User user = testUser();
+		RecurringExpense weekly = RecurringExpense.builder()
+				.id(2L).user(user).name("Gym").amount(new BigDecimal("150.00"))
+				.category(testCategory()).frequency(Frequency.WEEKLY).dayOfWeek(1).active(true)
+				.build();
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user)).thenReturn(List.of(weekly));
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isEqualByComparingTo("750.00");
+	}
+
+	/** One mark covers the month, so a paid weekly bill adds none of its occurrences. */
+	@Test
+	void unpaidBillsTotal_aWeeklyBillMarkedPaidAddsNoOccurrence() {
+		User user = testUser();
+		RecurringExpense weekly = RecurringExpense.builder()
+				.id(2L).user(user).name("Gym").amount(new BigDecimal("150.00"))
+				.category(testCategory()).frequency(Frequency.WEEKLY).dayOfWeek(1).active(true)
+				.build();
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user)).thenReturn(List.of(weekly));
+		when(recurringExpenseRepository.findPaymentSummaries(1L, JUNE))
+				.thenReturn(List.of(summary(2L, true, JUNE)));
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isEqualByComparingTo("0");
+	}
+
+	/** 20.0049 USD x 58.75 = 1175.2879 in base currency, summed at full precision with the peso bill. */
+	@Test
+	void unpaidBillsTotal_countsAForeignCurrencyBillAtItsBaseAmount() {
+		User user = testUser();
+		RecurringExpense usd = RecurringExpense.builder()
+				.id(1L).user(user).name("Cloud Hosting").amount(new BigDecimal("20.0049"))
+				.category(testCategory()).frequency(Frequency.MONTHLY).dayOfMonth(5).active(true)
+				.currency("USD").exchangeRate(new BigDecimal("58.7500"))
+				.build();
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user))
+				.thenReturn(List.of(usd, monthlyBill(2L, user, "5000.00")));
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isEqualByComparingTo("6175.2879");
+	}
+
+	/** A yearly bill due in another month has no occurrence in June and adds nothing. */
+	@Test
+	void unpaidBillsTotal_isZeroWhenNothingFallsDue() {
+		User user = testUser();
+		RecurringExpense yearly = RecurringExpense.builder()
+				.id(3L).user(user).name("Annual Fee").amount(new BigDecimal("3000.00"))
+				.category(testCategory()).frequency(Frequency.YEARLY).monthOfYear(12).dayOfMonth(20).active(true)
+				.build();
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user)).thenReturn(List.of(yearly));
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isNotNull().isEqualByComparingTo("0");
+	}
+
+	@Test
+	void unpaidBillsTotal_isZeroNotNullWithNoBills() {
+		User user = testUser();
+		when(recurringExpenseRepository.findAllByUserAndActiveTrue(user)).thenReturn(List.of());
+
+		assertThat(recurringExpenseService.unpaidBillsTotal(JUNE, user)).isNotNull().isEqualByComparingTo("0");
+	}
+
+	@Test
+	void unpaidBillsTotal_malformedMonth_isRejectedBeforeAnyLookup() {
+		User user = testUser();
+		assertThatThrownBy(() -> recurringExpenseService.unpaidBillsTotal("2026-13", user))
+				.isInstanceOf(IllegalArgumentException.class)
+				.hasMessageContaining("YYYY-MM");
+		verify(recurringExpenseRepository, never()).findAllByUserAndActiveTrue(any());
+	}
 }
