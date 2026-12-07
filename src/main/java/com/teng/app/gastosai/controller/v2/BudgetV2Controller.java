@@ -5,6 +5,7 @@ import com.teng.app.gastosai.dto.v2.BudgetRequestV2;
 import com.teng.app.gastosai.dto.v2.BudgetResponseV2;
 import com.teng.app.gastosai.dto.v2.BudgetSummaryResponseV2;
 import com.teng.app.gastosai.entity.User;
+import com.teng.app.gastosai.service.RecurringExpenseService;
 import io.swagger.v3.oas.annotations.Operation;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
@@ -30,6 +31,7 @@ import java.util.List;
 public class BudgetV2Controller {
 
 	private final BudgetController delegate;
+	private final RecurringExpenseService recurringExpenseService;
 
 	@PostMapping
 	@ResponseStatus(HttpStatus.CREATED)
@@ -73,6 +75,7 @@ public class BudgetV2Controller {
 	@Operation(operationId = "v2BudgetSummary")
 	public BudgetSummaryResponseV2 summary(@RequestParam String month,
 			@AuthenticationPrincipal User user) {
-		return BudgetSummaryResponseV2.from(delegate.summary(month, user));
+		return BudgetSummaryResponseV2.from(delegate.summary(month, user),
+				recurringExpenseService.unpaidBillsTotal(month, user));
 	}
 }
