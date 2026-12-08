@@ -348,4 +348,99 @@ class BudgetApiIntegrationTest extends PostgresBackedTest {
 								""".formatted(categoryId)))
 				.andExpect(status().isNotFound());
 	}
+
+	// --- Unpaid bills on the v2 summary (TEN-587) ---
+
+	private long createBill(String auth, String body) throws Exception {
+		MvcResult created = mockMvc.perform(post("/recurring")
+						.header("Authorization", auth)
+						.contentType(MediaType.APPLICATION_JSON)
+						.content(body))
+				.andExpect(status().isCreated())
+				.andReturn();
+		return objectMapper.readTree(created.getResponse().getContentAsString()).get("id").asLong();
+	}
+
+	private long unpaidBills(String month) throws Exception {
+		MvcResult result = mockMvc.perform(get("/api/v2/budgets/summary")
+						.header("Authorization", authHeader)
+						.param("month", month))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.unpaidBills").isNumber())
+				.andReturn();
+		return objectMapper.readTree(result.getResponse().getContentAsString()).path("unpaidBills").longValue();
+	}
+
+	/**
+	 * December 2030 is not the current month, so the paid state is read for the month asked for.
+	 * Another user's unpaid bill sits in the same database and must not be counted.
+	 */
+	@Test
+	void getBudgetSummaryV2_unpaidBills_sumsTheMonthsUnpaidBills_andDropsOneMarkedPaid() throws Exception {
+		long rent = createBill(authHeader, """
+				{"name":"Rent","amount":5000.00,"categoryName":"Housing","frequency":"MONTHLY","dayOfMonth":5}
+				""");
+		createBill(authHeader, """
+				{"name":"Internet","amount":280.00,"categoryName":"Utilities","frequency":"MONTHLY","dayOfMonth":20}
+				""");
+		User other = userRepository.save(User.builder()
+				.name("Other User")
+				.email("other-bills@test.com")
+				.password(passwordEncoder.encode("password"))
+				.build());
+		createBill("Bearer " + jwtUtil.generate(other.getEmail()), """
+				{"name":"Other Rent","amount":9999.00,"categoryName":"Housing","frequency":"MONTHLY","dayOfMonth":5}
+				""");
+
+		assertThat(unpaidBills("2030-12")).isEqualTo(528000L);
+
+		mockMvc.perform(put("/api/v2/recurring/" + rent + "/payments/2030-12")
+						.header("Authorization", authHeader))
+				.andExpect(status().isNoContent());
+
+		assertThat(unpaidBills("2030-12")).isEqualTo(28000L);
+	}
+
+	@Test
+	void getBudgetSummaryV2_unpaidBills_countsABillPaidOnlyInAnotherMonth() throws Exception {
+		long rent = createBill(authHeader, """
+				{"name":"Rent","amount":5000.00,"categoryName":"Housing","frequency":"MONTHLY","dayOfMonth":5}
+				""");
+
+		mockMvc.perform(put("/api/v2/recurring/" + rent + "/payments/2030-11")
+						.header("Authorization", authHeader))
+				.andExpect(status().isNoContent());
+
+		assertThat(unpaidBills("2030-12")).isEqualTo(500000L);
+		assertThat(unpaidBills("2030-11")).isZero();
+	}
+
+	/** December 2030 has five Mondays: 2, 9, 16, 23 and 30. One mark covers all of them. */
+	@Test
+	void getBudgetSummaryV2_unpaidBills_aWeeklyBillMarkedPaidContributesNothing() throws Exception {
+		long gym = createBill(authHeader, """
+				{"name":"Gym","amount":150.00,"categoryName":"Health","frequency":"WEEKLY","dayOfWeek":1}
+				""");
+
+		assertThat(unpaidBills("2030-12")).isEqualTo(75000L);
+
+		mockMvc.perform(put("/api/v2/recurring/" + gym + "/payments/2030-12")
+						.header("Authorization", authHeader))
+				.andExpect(status().isNoContent());
+
+		assertThat(unpaidBills("2030-12")).isZero();
+	}
+
+	@Test
+	void getBudgetSummaryV2_unpaidBills_isZeroNotNullWithNoBills() throws Exception {
+		assertThat(unpaidBills("2030-12")).isZero();
+	}
+
+	@Test
+	void getBudgetSummaryV2_invalidCalendarMonth_returns400() throws Exception {
+		mockMvc.perform(get("/api/v2/budgets/summary")
+						.header("Authorization", authHeader)
+						.param("month", "2026-13"))
+				.andExpect(status().isBadRequest());
+	}
 }

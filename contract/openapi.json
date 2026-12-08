@@ -1087,6 +1087,11 @@
           "totalSpent" : {
             "format" : "int64",
             "type" : "integer"
+          },
+          "unpaidBills" : {
+            "description" : "Base-currency total of this month's bill occurrences for active bills not marked paid for this month, in centavos. A weekly bill marked paid counts as paid for every occurrence. 0 when nothing is unpaid, never null.",
+            "format" : "int64",
+            "type" : "integer"
           }
         },
         "type" : "object"
